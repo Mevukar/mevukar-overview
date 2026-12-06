@@ -38,19 +38,41 @@ The experiment separates artifact generation from standards-based verification. 
 | Stage | Result |
 | --- | --- |
 | External engineering workflow (Grok via Cursor) | Author-declared `COMPLIANT` in the original input |
-| Separate standards-based Grok review | `NON_COMPLIANT` (project-owner-reported experimental verdict; original report not yet included in this public package) |
+| Separate standards-based Grok review | `NON_COMPLIANT` — [original Grok report, December 5, 2026](case-study/datarim/MEVUKAR-DEV-0001-Verification-Report.md) |
 
 This is an early indication of the value of a cascaded Grok workflow: a second, standards-constrained evaluation can challenge a favorable author declaration rather than accept it as evidence. It is not a claim that the model has been improved, that the underlying code has been corrected, or that a single case establishes general verification accuracy. Independence refers to the separation of roles and evidence, not to using different model vendors.
 
-### Review the original inputs
+### Grok verification results
+
+| Requirement category | PASS | FAIL | NOT_VERIFIED | Total |
+| --- | ---: | ---: | ---: | ---: |
+| CAN — Canonical | 4 | 3 | 5 | 12 |
+| PRJ — Project-specific | 5 | 17 | 1 | 23 |
+| CLI — Client | 9 | 0 | 0 | 9 |
+| **Total** | **18** | **20** | **6** | **44** |
+
+The report states that build, vet, unit tests, race-enabled tests and benchmarks completed successfully. Nevertheless, Grok classified 20 mandatory requirements as FAIL. All nine client requirements were marked PASS by Grok; the overall verdict remained NON_COMPLIANT because mandatory canonical and project-specific requirements were not satisfied. Six additional requirements were NOT_VERIFIED.
+
+Five representative findings from the original report:
+
+- **Hash/equality contract:** unsafe raw-byte hashing of non-string keys can route equal keys differently (CAN-04, CAN-12).
+- **Storage architecture:** pointer-based nodes instead of preallocated indexed storage and a free-list (PRJ-02, PRJ-03).
+- **TTL eviction:** no per-shard deadline heap or independent sweepers; limiting deletions does not bound the number of live entries scanned under lock (PRJ-06, PRJ-09–11).
+- **Benchmark accounting:** each of 1,000 goroutines performs `b.N` operations, but the reported denominator does not reflect the total operation count (CAN-10).
+- **Verification depth:** missing fake clock, invariant checks, reference-model testing, fuzzing and required workload/latency measurements (PRJ-16–22).
+
+These are the verifier's reported assessments, not a separate reproduction of its test runs. The public report contains the full 44-row matrix and remediation recommendations, but not raw execution logs. The normative corpus is a versioned draft; non-compliance with its project-specific profile does not by itself establish failure against the external actor's original specification.
+
+### Review the evidence
 
 | Material | Contents |
 | --- | --- |
 | [Original Datarim artifact](case-study/datarim/input-artifacts/datarim.txt) | PRD, plan, Go implementation, tests and benchmarks |
 | [STD-DEV-0001 v0.1](case-study/datarim/applicable-standards/MAW-DEV-0001-Standards.md) | 12 canonical, 23 project and 9 client requirements |
-| [Case-study notes](case-study/datarim/README.md) | Provenance, input hashes and scope of the experiment |
+| [Original Grok verification report](case-study/datarim/MEVUKAR-DEV-0001-Verification-Report.md) | Full verdict, 44 requirement assessments, evidence/rationale and remediation recommendations (original Ukrainian) |
+| [Case-study notes](case-study/datarim/README.md) | English findings summary, provenance, input hashes and experimental scope |
 
-The original Grok output is needed to independently examine the reported verdict and its specific findings; no reconstructed findings are attributed to Grok.
+The original report is published without editorial changes. The English summary above is derived from that report, not a replacement for it.
 
 See the [repository evidence index](evidence/README.md) for project history, a repository screenshot and disclosure status.
 
