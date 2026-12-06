@@ -8,6 +8,10 @@ This public repository presents MEVUKAR's project history, engineering evidence,
 
 MEVUKAR is a research and engineering project focused on standards-based verification of engineering artifacts and executor-independent trust. The system is intended to evaluate artifacts against an explicitly identified normative corpus, distinguish author claims from evidence, and produce traceable compliance verdicts. An author's declaration of compliance is not itself independent evidence.
 
+**The problem.** As AI-assisted and autonomous engineering workflows scale, the challenge shifts from producing artifacts to establishing whether those artifacts satisfy explicit requirements. Increasing model capability alone cannot establish independent trust in a model's own output. MEVUKAR addresses this gap by separating artifact creation from evidence-based verification and authorized acceptance.
+
+**Intended users.** MEVUKAR is designed for developers of agentic systems, engineering teams, and organizations that need independent, traceable verification of code, configurations, and documentation, regardless of whether those artifacts were produced by AI agents, humans, or other systems.
+
 ## Architecture and integration plan
 
 - [Architecture and trust boundaries](ARCHITECTURE.md) — normative versus descriptive knowledge, independent Conformance and Trust axes, and planned Grok Bot orchestration.
@@ -35,6 +39,8 @@ Grok Bot is intended to serve two complementary roles:
 ### Why this matters for Grok for Builders
 
 MEVUKAR investigates a use case beyond code generation: Grok as an orchestrator of evidence-driven, standards-relative verification of artifacts produced by any external actor. The existing Datarim experiment illustrates how a separate standards-constrained Grok review can challenge a favorable author declaration. The next step is to make that workflow repeatable, with explicit evidence references, machine-readable normative context where approved, and independent decision and trust gates.
+
+**Potential value for xAI.** MEVUKAR offers a concrete research use case for Grok as part of engineering trust infrastructure, beyond its role as a generative assistant. The planned integration would provide practical feedback on standards-grounded context selection, tool coordination, structured findings, and repeatable verification workflows, including cases where the artifact itself was produced with Grok assistance. Grok would orchestrate the workflow without becoming the sole authority for compliance.
 
 Participation in Grok for Builders would accelerate practical implementation and provide feedback on real integration requirements. The integration is planned; this repository does not claim that a deployed Grok-powered MEVUKAR system already exists. See the [proposed roadmap](ROADMAP.md).
 
