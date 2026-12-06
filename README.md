@@ -1,5 +1,8 @@
-# grok-for-builders
-MEVUKAR — a standards-based artifact compliance verification system. Project history, engineering evidence, practical verification case study, and planned Grok Bot integration for the Grok for Builders program.
+# MEVUKAR — Project Overview
+
+A standards-based artifact compliance verification system focused on executor-independent trust.
+
+This public repository presents MEVUKAR's project history, engineering evidence, and practical verification case studies. It also documents the planned Grok Bot integration and the project's participation proposal for Grok for Builders.
 
 ## What MEVUKAR is
 
@@ -15,7 +18,7 @@ As of December 6, 2026, the project owner's repository screenshots show 24 branc
 - The default branch, `_reception-not-canon`, is intentionally a reception area rather than the authoritative normative corpus.
 - This public repository is a curated evidence package. It does not replace or duplicate the original Git history.
 
-## Planned role of Grok Bot
+## Grok for Builders — planned integration
 
 Grok Bot is intended to serve two complementary roles:
 
@@ -55,6 +58,6 @@ See the [repository evidence index](evidence/README.md) for project history, a r
 
 The existing engineering repositories were created for private research and development and were not prepared for public disclosure. Before any public release of the original repositories, we must perform a security review, scan the entire Git history for secrets, remediate any findings and verify disclosure boundaries. The need for this review does not imply that secrets have been found.
 
-The original repositories will remain private until the necessary review and remediation have been completed. Controlled read-only access to the original repositories and their history can be provided to the Grok for Builders review team upon request, subject to an appropriate security review.
+The original repositories will remain private until the necessary review and remediation have been completed. Controlled read-only access to the original repositories and their history can be provided to authorized technical reviewers, including the Grok for Builders review team, upon request and subject to an appropriate security review.
 
 This public evidence package is intentionally limited to selected materials suitable for disclosure.
