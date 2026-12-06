@@ -8,6 +8,13 @@ This public repository presents MEVUKAR's project history, engineering evidence,
 
 MEVUKAR is a research and engineering project focused on standards-based verification of engineering artifacts and executor-independent trust. The system is intended to evaluate artifacts against an explicitly identified normative corpus, distinguish author claims from evidence, and produce traceable compliance verdicts. An author's declaration of compliance is not itself independent evidence.
 
+## Architecture and integration plan
+
+- [Architecture and trust boundaries](ARCHITECTURE.md) — normative versus descriptive knowledge, independent Conformance and Trust axes, and planned Grok Bot orchestration.
+- [Grok Bot integration roadmap](ROADMAP.md) — dependency-gated milestones and acceptance evidence.
+
+These are public conceptual summaries, not new canonical standards or claims of a deployed product.
+
 ## Existing project history
 
 Development began in June 2026, before the planned Grok Bot integration. The existing private Standards Registry contains architectural concepts, terminology, draft normative documents, research reports, documented engineering decisions, agent skills and supporting tools.
@@ -25,7 +32,11 @@ Grok Bot is intended to serve two complementary roles:
 1. An engineering assistant supporting the continued development of MEVUKAR.
 2. The central orchestrator of standards-based artifact verification workflows, coordinating artifact intake, normative context, evidence collection and verdict production.
 
-Participation in Grok for Builders would accelerate practical implementation of the existing engineering foundation. The integration is planned; this repository does not claim that a deployed Grok-powered MEVUKAR system already exists.
+### Why this matters for Grok for Builders
+
+MEVUKAR investigates a use case beyond code generation: Grok as an orchestrator of evidence-driven, standards-relative verification of artifacts produced by any external actor. The existing Datarim experiment illustrates how a separate standards-constrained Grok review can challenge a favorable author declaration. The next step is to make that workflow repeatable, with explicit evidence references, machine-readable normative context where approved, and independent decision and trust gates.
+
+Participation in Grok for Builders would accelerate practical implementation and provide feedback on real integration requirements. The integration is planned; this repository does not claim that a deployed Grok-powered MEVUKAR system already exists. See the [proposed roadmap](ROADMAP.md).
 
 ## Practical case study: Datarim DEV-0001
 
