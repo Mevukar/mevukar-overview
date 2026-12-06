@@ -28,7 +28,9 @@ Participation in Grok for Builders would accelerate practical implementation of 
 
 The demonstration concerns a concurrent, sharded in-memory LRU cache with TTL implemented in Go. It uses an original engineering artifact package and an explicitly versioned draft normative corpus (STD-DEV-0001 v0.1, 44 mandatory requirements). The original author declaration is preserved as provenance and is not accepted as independent evidence.
 
-The case-study package is being assembled. Its original Grok verification report must be included before the demonstration is complete.
+The original input artifact and draft normative corpus are available in the [Datarim case-study directory](case-study/datarim/README.md). The original Grok verification report is pending inclusion; this demonstration is not yet complete.
+
+See the [repository evidence index](evidence/README.md) for provenance and disclosure status.
 
 ## Private repository access and security policy
 

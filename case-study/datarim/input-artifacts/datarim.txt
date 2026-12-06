@@ -1,0 +1,774 @@
+DEV-0001 — текстовий пакет задачі та рішення
+Commit рішення: 74c9e96686099759e25052d50c66115d3ed55e2c
+Compliance: COMPLIANT
+Race detector: NOT RUN (немає придатного C toolchain)
+Архівація: не виконана, commit відсутній в origin/main
+
+Нижче оригінальні тексти без переказу: PRD, план, модуль і тести.
+
+===== PRD: datarim/prd/PRD-DEV-0001.md =====
+# PRD: Sharded in-memory LRU cache with TTL
+
+**Task:** DEV-0001
+**Status:** Draft
+**Created:** 2026-10-17
+**Complexity:** Level 3
+**Research:** [INSIGHTS-DEV-0001](../insights/INSIGHTS-DEV-0001.md)
+
+This PRD does not ship a Datarim framework release. `ships_in` is not taken from `.datarim-runtime/VERSION`. The cache is a new library in this project. The Go toolchain pin is deferred to `/dr-plan`.
+
+## Discovery Summary
+
+The operator brief asks for a high-performance, thread-safe in-memory LRU cache with TTL and a background evictor. The API is Get, Put, and Delete. One global lock is forbidden. The evictor must not block ordinary reads and writes. Hot-path allocations must stay minimal. Tests must include unit tests and a benchmark of 1000 concurrent goroutines, including hot keys and a TTL storm.
+
+On 2026-10-17 the operator answered the open language question: Go.
+
+Recorded assumptions, because a full one-question interview was not run after that answer:
+
+- Every Put carries a positive TTL. The cache has no immortal entries.
+- Get reports an expired key as absent even before the background sweep reaches it.
+- Delete of a missing or already expired key reports absence and does not fail.
+- Capacity is a constructor argument. The plan chooses the default and the per-shard split.
+- Keys are comparable and values are generic. The cache does not copy through serialization.
+- The 1000-goroutine figure is the required benchmark, not a production capacity claim.
+- The library opens no socket and stores no secrets.
+
+No wizard artefact exists. `datarim/projectbrief.md`, `techContext.md`, `systemPatterns.md`, and `decisions.md` are absent. There is no existing cache code.
+
+## Problem Statement
+
+Callers need a process-local cache that stays correct under concurrent Get, Put, and Delete, forgets expired entries, and does not serialize all callers on one lock. The workspace has no such library.
+
+## Scope
+
+Acceptance contract: `datarim/tasks/DEV-0001-acceptance.json`.
+Evidence bundle: `datarim/qa/DEV-0001-evidence.json`.
+The contract's preflight receipt was not captured at `/dr-init` because `jq` is not installed. That gap remains. This PRD does not rewrite the contract and does not invent a receipt.
+
+### In Scope
+
+- A Go library with Get, Put, and Delete.
+- Fixed sharding so ordinary operations do not take one process-wide lock.
+- Per-entry TTL, read-side expiry, and one background sweep that locks at most one shard at a time.
+- Unit tests and a 1000-goroutine benchmark for a hot-key mix and a TTL storm.
+- A hot-path allocation measurement defined by the plan.
+
+### Out of Scope
+
+- Persistence, replication, and network serving.
+- Rust and Java implementations.
+- A production deploy.
+- Choosing a third-party cache module as the implementation.
+
+## Context Analysis
+
+The project context files named by `/dr-prd` are missing. Source search found no reusable cache. The only task state is DEV-0001.
+
+Constraints from the brief: no global lock, non-blocking background eviction, minimal hot-path allocations, and Go as the language.
+
+Security: the cache holds caller-supplied values in process memory. It must not log values. It has no authentication surface because it has no listener.
+
+Performance: lock contention is the design constraint. A single mutex is an anti-pattern for this brief.
+
+## Technical Approach
+
+**Architecture-driving stack choice — resolved by the operator.** The language is Go. Formal version pin and module layout stay with `/dr-plan`.
+
+**Reuse-first.** No organization catalog and no in-repo package cover this need. `github.com/hashicorp/golang-lru/v2` v2.0.7 provides a generic LRU and an expirable variant, but each cache takes one mutex and does not provide one sweep across independent shards. That is a functional gap, not an unchecked assumption. A local library is the selected build.
+
+### Selected Approach
+
+Fixed shard array. The shard index is a hash of the key masked to a power-of-two count. Each shard owns a mutex, a map, and an LRU list. Put and Get lock only that shard. A single background goroutine walks shards one at a time, deletes entries whose deadline has passed, and releases the shard lock before moving on. Get treats a past deadline as a miss. Put allocates the entry node once; a hit on Get must not allocate a wrapper object.
+
+This meets the no-global-lock rule, keeps the evictor off the caller's lock for every other shard, and leaves allocation under the library's control.
+
+### Alternatives Considered
+
+1. **One `golang-lru` expirable cache.** One mutex for every operation. Rejected because the brief forbids one global lock. Security: no secret handling. Pattern: conflicts with the sharding constraint. DRY: would reuse a module. Testability: good, but the lock rule fails.
+2. **Many `golang-lru` caches behind a hash, one timer each.** Reuses the module and spreads locks. Rejected because each cache can start its own expiry work, which multiplies goroutines and hides allocation inside the dependency. The brief asks for one background process that does not block readers and writers.
+3. **One goroutine per shard, fed by a channel.** No mutex on the map. Rejected because every Get, Put, and Delete allocates or copies a message and waits on that shard's mailbox. That fails the hot-path allocation constraint and still serializes each shard.
+4. **`sync.Map`.** Rejected. It is not an LRU and does not provide TTL or a single controlled sweep.
+
+## Consilium Summary (L3-4 only)
+
+No separate panel was convened. The architect compared the four approaches above against the brief. The operator had already selected Go. The shard-mutex design is the draft selection because it is the only option that keeps one evictor, independent shard locks, and a visible allocation boundary.
+
+## Risks & Mitigation
+
+The cache opens no network listener. Network exposure gate result: `skip`.
+
+| Risk | Impact | Mitigation |
+|------|--------|------------|
+| Evictor holds a shard lock while many keys expire | Callers of that shard stall | Bound the number of deletions per lock acquisition; plan sets the bound |
+| Get returns a stale value after the deadline | TTL contract fails | Get checks the deadline under the shard lock and drops the entry |
+| Hash collision pins a hot key to one shard | That shard becomes the contended lock | Benchmark the hot-key mix; plan may raise the shard count |
+| `go` is absent on this host | Tests cannot run here yet | Verification commands are `[to-be-created]` until the toolchain and the module exist |
+| Preflight receipt missing | Implementation is not baselined | Do not treat this PRD as permission to start `/dr-do` |
+
+## Requirements (D-REQ)
+
+#### D-REQ-01: Get, Put, and Delete
+
+The library exposes Get, Put, and Delete. Put stores a value under a key with a positive TTL. Get returns that value until Delete or expiry. A missing or expired key is reported as absent.
+
+#### D-REQ-02: Sharding without one global lock
+
+Ordinary Get, Put, and Delete lock only the shard selected by the key hash. They do not take a process-wide cache mutex.
+
+#### D-REQ-03: TTL and a non-blocking background sweep
+
+Each entry has a deadline. A background goroutine removes expired entries. It locks at most one shard at a time and does not hold a lock across all shards. Get and Put on other shards proceed during a sweep.
+
+#### D-REQ-04: Bounded hot-path allocation
+
+A Get hit does not allocate a wrapper object. Put allocates the stored entry once. The plan names the measurement command and the numeric ceiling before implementation.
+
+#### D-REQ-05: Unit tests and the 1000-goroutine benchmark
+
+Unit tests cover Get, Put, Delete, expiry, and same-shard concurrency. A benchmark starts 1000 goroutines for a hot-key mix and for a TTL storm. Both exit 0.
+
+## Success Criteria
+
+### Deploy-Phase Verification Items
+
+Not an infra or fleet PRD. No `deploy-deferred` item.
+
+- [ ] V-AC-1: Get returns a value stored by Put, Delete removes it, and a missing key is absent.
+  Covers: D-REQ-01
+  Evidence: `go test` `[to-be-created]` on the cache package returns exit 0 for the Get/Put/Delete test. The `go` binary is not on this host, and the package does not exist yet.
+
+- [ ] V-AC-2: Ordinary operations use shard locks and do not take one process-wide cache mutex.
+  Covers: D-REQ-02
+  Evidence: `go test` `[to-be-created]` returns exit 0 for the two-shard concurrency test. A review of the library shows no single cache-wide mutex on Get, Put, or Delete.
+
+- [ ] V-AC-3: An expired key is absent, and Get and Put on a different shard complete while the sweeper holds one shard.
+  Covers: D-REQ-03
+  Evidence: `go test` `[to-be-created]` returns exit 0 for the TTL test and the sweeper test.
+
+- [ ] V-AC-4: The hot-path allocation measurement stays within the ceiling the plan records.
+  Covers: D-REQ-04
+  Evidence: the plan's measurement command `[to-be-created]` returns exit 0. This PRD does not invent the numeric ceiling.
+
+- [ ] V-AC-5: The unit suite and the 1000-goroutine hot-key and TTL-storm benchmark exit 0.
+  Covers: D-REQ-05
+  Evidence: `go test` `[to-be-created]` returns exit 0, including the benchmark cases named above.
+
+## Next Steps
+
+`/dr-plan DEV-0001` records the module path, shard count, deletion batch size, allocation ceiling, and the Go toolchain pin. `/dr-do` waits until the acceptance preflight receipt exists.
+
+===== PLAN: datarim/plans/DEV-0001-plan.md =====
+# Plan: DEV-0001 — Sharded in-memory LRU cache with TTL
+
+**Task:** DEV-0001
+**Status:** ready for implementation
+**Created:** 2026-10-17
+**Complexity:** L3
+**PRD:** prd/PRD-DEV-0001.md
+
+## Overview
+
+Build one local Go package, `cache/`, with Get, Put, and Delete. No new sibling archive has appeared since `/dr-init` (`git log --since=2026-10-17 -- documentation/archive/` is empty). The brief names behavior to create, not a live `file:mechanism` claim, so the staleness probe has nothing to re-check.
+
+Seam versus integration: the detector found no backlog one-liner. Manual read of the PRD problem statement shows one concern, the cache library. There is no second module that consumes a seam. Decision: keep one task and split the work into three phases inside that package (API and shard map, background sweep, tests and benchmark).
+
+Site data sync: skip. This task does not change a Datarim command, skill, or agent.
+
+The operator told `/dr-plan` to continue without further questions. Numeric choices below are planner decisions, not new operator questions.
+
+## Security Summary
+
+Attack surface: caller-supplied keys and values kept in process memory. No socket, no file, no log of values. Network exposure gate: `skip`.
+
+Risks: a sweep that holds one shard lock too long stalls that shard; a Get that skips the deadline check returns expired data. Controls are in Security Design. No third-party module, so there is no lockfile audit. Standard library only.
+
+## Architecture Impact
+
+New package. No installer, deploy script, CI workflow, or public repository change. Four new files, counted from the component table below.
+
+Stack: Go, operator decision already recorded. Target toolchain `go1.27.2` from the insights note. The `go` binary is absent on this host (`command -v go` failed), so the binary name is `[to-be-discovered]` at the install step of `/dr-do`. No shared-package catalog and no reuse-first mandate are present in this workspace. No external module is added, so no registry version probe applies.
+
+stdlib check — `sync.Mutex`, `time.Time`, and `hash/maphash` are plausible for Go 1.18 and later, not project-grepped.
+
+## Detailed Design
+
+### Component breakdown
+
+| Path | Change | Why |
+|------|--------|-----|
+| cache/go.mod | new `[to-be-created]` | Module file for the library. `go` is not installed, so the file cannot be generated by the tool yet. |
+| cache/cache.go | new `[to-be-created]` | Sharded cache, API, and sweeper. |
+| cache/cache_test.go | new `[to-be-created]` | Unit tests for Get, Put, Delete, expiry, and two-shard concurrency. |
+| cache/cache_bench_test.go | new `[to-be-created]` | 1000-goroutine hot-key and TTL-storm benchmarks, plus the allocation measurement. |
+
+Count: 4 new files, 0 modified files (this table).
+
+### API
+
+```text
+func New[K comparable, V any](capacity int) (*Cache[K, V], error)
+func (c *Cache[K, V]) Put(key K, value V, ttl time.Duration) error
+func (c *Cache[K, V]) Get(key K) (V, bool)
+func (c *Cache[K, V]) Delete(key K) bool
+func (c *Cache[K, V]) Close()
+```
+
+`New` rejects capacity below 16. It uses 16 shards. Each shard receives `capacity/16` slots, at least 1. Default call used by tests: `New[string, int](1024)`.
+
+`Put` rejects `ttl <= 0`. It stores one entry node and moves it to the front of that shard's LRU list. When the shard is over its slot count, it evicts the least recently used live entry.
+
+`Get` locks only that shard. A missing key or a deadline not after `time.Now()` returns the zero value and false. A hit updates LRU order and allocates no wrapper.
+
+`Delete` locks only that shard. It returns false when the key is missing or already expired.
+
+`Close` stops the sweeper. It does not take every shard lock at once.
+
+### Data flow
+
+Key hash (`hash/maphash`) selects shard `hash & 15`. The shard lock covers the map and the list. The sweeper wakes on a short interval, locks shard 0, deletes at most 32 expired entries, unlocks, then continues through shard 15. Get and Put on any other shard do not wait.
+
+### Locked numbers
+
+| Name | Value | Source |
+|------|-------|--------|
+| Shard count | 16 | this section |
+| Minimum capacity | 16 | this section |
+| Test capacity | 1024 | this section |
+| Expired deletions per lock | 32 | this section |
+| Warm Get-hit allocations | 0 | V-AC-4 |
+| Benchmark goroutines | 1000 | operator brief and V-AC-5 |
+
+### Security design
+
+Threat: expired data returned after TTL. Control: Get checks the deadline under the shard lock.
+
+Threat: one caller stalls every caller. Control: no process-wide mutex on Get, Put, or Delete. The sweeper holds at most one shard and at most 32 deletions.
+
+Threat: values written to logs. Control: the library does not log.
+
+No authentication widening. No new CLI exit code. No datastore client.
+
+## Implementation Steps
+
+1. Add `cache/go.mod` with `module lrucache` and a Go version line the installed toolchain accepts. The `go` binary is `[to-be-discovered]` because it is not on PATH now.
+   Verifies: V-AC-1
+2. Implement `New`, `Put`, `Get`, `Delete`, and `Close` in `cache/cache.go` as specified above. Do not introduce a cache-wide mutex.
+   Verifies: V-AC-1, V-AC-2, V-AC-3
+3. Add the unit tests in `cache/cache_test.go`.
+   Verifies: V-AC-1, V-AC-2, V-AC-3
+4. Add the benchmark and allocation check in `cache/cache_bench_test.go`.
+   Verifies: V-AC-4, V-AC-5
+
+No shipped Datarim `skills/`, `agents/`, `commands/`, or `templates/` file is an edit target. Runtime-body probe: not applicable.
+
+## Test Plan
+
+Unit: Get/Put/Delete, reject non-positive TTL, expiry before the sweeper runs, Delete of a missing key, and concurrent Get/Put on two different shards while one shard is swept.
+
+Benchmark: 1000 goroutines, one hot key, and a TTL storm that inserts short-lived keys. Both must exit 0.
+
+Allocation: `testing.AllocsPerRun` on a warm Get hit equals 0. This command is feasible as an observation of the test process once `go` exists. It was not dry-run here because `command -v go` failed. V-AC-4 — feasible (observation path: `testing.AllocsPerRun` result in `go test` stdout) after the toolchain exists; infeasible to execute on this host today.
+
+V-AC-1, V-AC-2, V-AC-3, and V-AC-5 use the same `go test` observation path. They are not HTTP, docker, or database commands.
+
+## Rollback Strategy
+
+`git check-ignore` does not ignore `cache/go.mod`, `cache/cache.go`, `cache/cache_test.go`, or `cache/cache_bench_test.go`.
+
+Those paths are untracked until the implementation commit. Rollback before that commit is removing the `cache/` directory. `git checkout` does not restore a file that was never committed. After the implementation commit, rollback is `git revert` of that commit.
+
+## Validation Checklist
+
+- [ ] V-AC-1: `go test ./cache -count=1 -run 'TestGetPutDelete'` exits 0. `[to-be-created]` package and `[to-be-discovered]` `go` binary. Presence: `test -f cache/cache.go`.
+  Verifies: V-AC-1
+- [ ] V-AC-2: `go test ./cache -count=1 -run 'TestNoGlobalLock'` exits 0. The test fails if Get, Put, or Delete take a cache-wide mutex.
+  Verifies: V-AC-2
+- [ ] V-AC-3: `go test ./cache -count=1 -run 'TestTTLAndSweep'` exits 0. An expired Get is a miss, and a Get on another shard finishes while the sweeper holds one shard.
+  Verifies: V-AC-3
+- [ ] V-AC-4: `go test ./cache -count=1 -run 'TestHotPathAllocs'` exits 0 only when the warm Get hit reports 0 allocations.
+  Verifies: V-AC-4
+- [ ] V-AC-5: `go test ./cache -count=1 -bench 'BenchmarkHotKeys|BenchmarkTTLStorm' -benchtime=1x` exits 0 with 1000 goroutines in each bench.
+  Verifies: V-AC-5
+- [ ] Deliverable presence: `test -f cache/go.mod && test -f cache/cache.go && test -f cache/cache_test.go && test -f cache/cache_bench_test.go` exits 0.
+  Verifies: V-AC-1
+
+## Decisions
+
+The specialized gate record is stored on the task description. General complexity-gate verdict: GO. Planner numbers: 16 shards, capacity 1024 in tests, 32 deletions per sweep lock, 0 allocations on a warm Get hit.
+
+Preflight receipt is still absent. This plan does not invent one and does not authorize `/dr-do` to treat the baseline as captured.
+
+## Next Steps
+
+`/dr-do DEV-0001` after a real preflight receipt and a present Go toolchain. Design does not need a separate creative document: the PRD already selected the shard approach.
+
+===== cache/go.mod =====
+module lrucache
+
+go 1.22
+
+===== go.work =====
+go 1.22
+
+use ./cache
+
+===== cache/cache.go =====
+package cache
+
+import (
+	"errors"
+	"hash/maphash"
+	"sync"
+	"time"
+	"unsafe"
+)
+
+const (
+	shardCount = 16
+	sweepLimit = 32
+)
+
+var (
+	ErrCapacity = errors.New("lrucache: capacity below 16")
+	ErrTTL      = errors.New("lrucache: non-positive ttl")
+)
+
+type entry[K comparable, V any] struct {
+	key     K
+	value   V
+	expires time.Time
+	prev    *entry[K, V]
+	next    *entry[K, V]
+}
+
+type shard[K comparable, V any] struct {
+	mu    sync.Mutex
+	items map[K]*entry[K, V]
+	head  *entry[K, V]
+	tail  *entry[K, V]
+	slots int
+}
+
+// Cache is a sharded in-memory LRU with per-entry TTL.
+// Each shard has its own mutex. There is no cache-wide mutex.
+type Cache[K comparable, V any] struct {
+	shards     [shardCount]shard[K, V]
+	seed       maphash.Seed
+	stringKeys bool
+	stop       chan struct{}
+	done       chan struct{}
+	closeOnce  sync.Once
+}
+
+func New[K comparable, V any](capacity int) (*Cache[K, V], error) {
+	if capacity < 16 {
+		return nil, ErrCapacity
+	}
+	slots := capacity / shardCount
+	if slots < 1 {
+		slots = 1
+	}
+	c := &Cache[K, V]{
+		seed:       maphash.MakeSeed(),
+		stringKeys: isStringKey[K](),
+		stop:       make(chan struct{}),
+		done:       make(chan struct{}),
+	}
+	for i := range c.shards {
+		c.shards[i].slots = slots
+		c.shards[i].items = make(map[K]*entry[K, V], slots)
+	}
+	go c.loop()
+	return c, nil
+}
+
+func isStringKey[K comparable]() bool {
+	var zero K
+	_, ok := any(zero).(string)
+	return ok
+}
+
+func (c *Cache[K, V]) shardOf(key K) *shard[K, V] {
+	var hasher maphash.Hash
+	hasher.SetSeed(c.seed)
+	if c.stringKeys {
+		text := *(*string)(unsafe.Pointer(&key))
+		_, _ = hasher.WriteString(text)
+	} else {
+		size := unsafe.Sizeof(key)
+		raw := unsafe.Slice((*byte)(unsafe.Pointer(&key)), size)
+		_, _ = hasher.Write(raw)
+	}
+	return &c.shards[hasher.Sum64()&(shardCount-1)]
+}
+
+func (c *Cache[K, V]) Put(key K, value V, ttl time.Duration) error {
+	if ttl <= 0 {
+		return ErrTTL
+	}
+	part := c.shardOf(key)
+	part.mu.Lock()
+	current := part.items[key]
+	expires := time.Now().Add(ttl)
+	if current != nil {
+		current.value = value
+		current.expires = expires
+		part.moveFront(current)
+		part.mu.Unlock()
+		return nil
+	}
+	created := &entry[K, V]{key: key, value: value, expires: expires}
+	part.items[key] = created
+	part.pushFront(created)
+	for len(part.items) > part.slots {
+		part.evictOldest()
+	}
+	part.mu.Unlock()
+	return nil
+}
+
+func (c *Cache[K, V]) Get(key K) (V, bool) {
+	part := c.shardOf(key)
+	part.mu.Lock()
+	current := part.items[key]
+	if current == nil {
+		part.mu.Unlock()
+		var zero V
+		return zero, false
+	}
+	if !current.expires.After(time.Now()) {
+		part.remove(current)
+		part.mu.Unlock()
+		var zero V
+		return zero, false
+	}
+	part.moveFront(current)
+	value := current.value
+	part.mu.Unlock()
+	return value, true
+}
+
+func (c *Cache[K, V]) Delete(key K) bool {
+	part := c.shardOf(key)
+	part.mu.Lock()
+	current := part.items[key]
+	if current == nil || !current.expires.After(time.Now()) {
+		if current != nil {
+			part.remove(current)
+		}
+		part.mu.Unlock()
+		return false
+	}
+	part.remove(current)
+	part.mu.Unlock()
+	return true
+}
+
+func (c *Cache[K, V]) Close() {
+	c.closeOnce.Do(func() {
+		close(c.stop)
+		<-c.done
+	})
+}
+
+func (c *Cache[K, V]) loop() {
+	ticker := time.NewTicker(20 * time.Millisecond)
+	defer ticker.Stop()
+	defer close(c.done)
+	for {
+		select {
+		case <-c.stop:
+			return
+		case <-ticker.C:
+			for i := range c.shards {
+				c.shards[i].sweep(sweepLimit, nil)
+			}
+		}
+	}
+}
+
+func (s *shard[K, V]) sweep(limit int, hold chan struct{}) {
+	s.mu.Lock()
+	if hold != nil {
+		hold <- struct{}{}
+		<-hold
+	}
+	now := time.Now()
+	removed := 0
+	current := s.tail
+	for current != nil && removed < limit {
+		older := current.prev
+		if !current.expires.After(now) {
+			s.remove(current)
+			removed++
+		}
+		current = older
+	}
+	s.mu.Unlock()
+}
+
+func (s *shard[K, V]) pushFront(item *entry[K, V]) {
+	item.prev = nil
+	item.next = s.head
+	if s.head != nil {
+		s.head.prev = item
+	} else {
+		s.tail = item
+	}
+	s.head = item
+}
+
+func (s *shard[K, V]) moveFront(item *entry[K, V]) {
+	if s.head == item {
+		return
+	}
+	s.unlink(item)
+	s.pushFront(item)
+}
+
+func (s *shard[K, V]) unlink(item *entry[K, V]) {
+	if item.prev != nil {
+		item.prev.next = item.next
+	} else {
+		s.head = item.next
+	}
+	if item.next != nil {
+		item.next.prev = item.prev
+	} else {
+		s.tail = item.prev
+	}
+	item.prev = nil
+	item.next = nil
+}
+
+func (s *shard[K, V]) remove(item *entry[K, V]) {
+	delete(s.items, item.key)
+	s.unlink(item)
+}
+
+func (s *shard[K, V]) evictOldest() {
+	if s.tail == nil {
+		return
+	}
+	s.remove(s.tail)
+}
+
+===== cache/cache_test.go =====
+package cache
+
+import (
+	"fmt"
+	"testing"
+	"time"
+)
+
+func TestGetPutDelete(t *testing.T) {
+	store := open(t)
+	if err := store.Put("a", 1, time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	got, ok := store.Get("a")
+	if !ok || got != 1 {
+		t.Fatalf("put not visible: %v %v", got, ok)
+	}
+	if store.Delete("a") != true {
+		t.Fatal("delete reported missing")
+	}
+	if _, ok := store.Get("a"); ok {
+		t.Fatal("deleted key still present")
+	}
+	if _, ok := store.Get("missing"); ok {
+		t.Fatal("missing key reported present")
+	}
+	if store.Delete("missing") {
+		t.Fatal("delete of missing key returned true")
+	}
+	if err := store.Put("a", 1, 0); err == nil {
+		t.Fatal("non-positive ttl accepted")
+	}
+}
+
+func TestNoGlobalLock(t *testing.T) {
+	store := open(t)
+	held := keyOnShard(t, store, 0)
+	other := keyOnShard(t, store, 1)
+	if err := store.Put(other, 3, time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	store.shards[0].mu.Lock()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		if _, ok := store.Get(other); !ok {
+			t.Error("get on another shard missed")
+		}
+		if err := store.Put(other, 4, time.Hour); err != nil {
+			t.Error(err)
+		}
+		if !store.Delete(other) {
+			t.Error("delete on another shard failed")
+		}
+		_ = held
+	}()
+	select {
+	case <-done:
+	case <-time.After(time.Second):
+		t.Fatal("Get, Put, or Delete waited on another shard lock")
+	}
+	store.shards[0].mu.Unlock()
+}
+
+func TestTTLAndSweep(t *testing.T) {
+	store := open(t)
+	if err := store.Put("soon", 9, 20*time.Millisecond); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(40 * time.Millisecond)
+	if _, ok := store.Get("soon"); ok {
+		t.Fatal("expired key returned")
+	}
+	if store.Delete("soon") {
+		t.Fatal("expired delete returned true")
+	}
+
+	held := keyOnShard(t, store, 0)
+	other := keyOnShard(t, store, 3)
+	if err := store.Put(held, 1, time.Millisecond); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Put(other, 2, time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(5 * time.Millisecond)
+	gate := make(chan struct{})
+	finished := make(chan struct{})
+	go func() {
+		store.shards[0].sweep(sweepLimit, gate)
+		close(finished)
+	}()
+	select {
+	case <-gate:
+	case <-time.After(time.Second):
+		t.Fatal("sweeper did not lock its shard")
+	}
+	got := make(chan struct{})
+	go func() {
+		if _, ok := store.Get(other); !ok {
+			t.Error("get blocked or missed while sweeper held another shard")
+		}
+		close(got)
+	}()
+	select {
+	case <-got:
+	case <-time.After(time.Second):
+		t.Fatal("get waited while sweeper held one other shard")
+	}
+	gate <- struct{}{}
+	select {
+	case <-finished:
+	case <-time.After(time.Second):
+		t.Fatal("sweeper did not release")
+	}
+}
+
+func TestHotPathAllocs(t *testing.T) {
+	store := open(t)
+	if err := store.Put("hot", 7, time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := store.Get("hot"); !ok {
+		t.Fatal("warm key missing")
+	}
+	allocs := testing.AllocsPerRun(200, func() {
+		_, _ = store.Get("hot")
+	})
+	if allocs != 0 {
+		t.Fatalf("warm Get allocations = %v, want 0", allocs)
+	}
+}
+
+func open(t *testing.T) *Cache[string, int] {
+	t.Helper()
+	store, err := New[string, int](1024)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(store.Close)
+	return store
+}
+
+func keyOnShard(t *testing.T, store *Cache[string, int], want int) string {
+	t.Helper()
+	for i := 0; i < 100000; i++ {
+		key := fmt.Sprintf("shard-key-%d", i)
+		part := store.shardOf(key)
+		for n := range store.shards {
+			if &store.shards[n] == part && n == want {
+				return key
+			}
+		}
+	}
+	t.Fatalf("no key for shard %d", want)
+	return ""
+}
+
+===== cache/cache_bench_test.go =====
+package cache
+
+import (
+	"fmt"
+	"sync"
+	"testing"
+	"time"
+)
+
+func BenchmarkHotKeys(b *testing.B) {
+	store, err := New[string, int](1024)
+	if err != nil {
+		b.Fatal(err)
+	}
+	defer store.Close()
+	if err := store.Put("hot", 1, time.Hour); err != nil {
+		b.Fatal(err)
+	}
+	start := make(chan struct{})
+	var group sync.WaitGroup
+	group.Add(1000)
+	for i := 0; i < 1000; i++ {
+		go func() {
+			defer group.Done()
+			<-start
+			for n := 0; n < b.N; n++ {
+				store.Get("hot")
+			}
+		}()
+	}
+	b.ResetTimer()
+	close(start)
+	group.Wait()
+}
+
+func BenchmarkTTLStorm(b *testing.B) {
+	store, err := New[string, int](1024)
+	if err != nil {
+		b.Fatal(err)
+	}
+	defer store.Close()
+	start := make(chan struct{})
+	var group sync.WaitGroup
+	group.Add(1000)
+	for i := 0; i < 1000; i++ {
+		go func(id int) {
+			defer group.Done()
+			<-start
+			for n := 0; n < b.N; n++ {
+				key := fmt.Sprintf("storm-%d-%d", id, n)
+				_ = store.Put(key, id, time.Millisecond)
+				store.Get(key)
+			}
+		}(i)
+	}
+	b.ResetTimer()
+	close(start)
+	group.Wait()
+}
