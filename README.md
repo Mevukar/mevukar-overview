@@ -11,7 +11,7 @@ Development began in June 2026, before the planned Grok Bot integration. The exi
 
 As of December 6, 2026, the project owner's repository screenshots show 24 branches and 115 commits in the referenced development branch, with the observed short commit identifier `68a8fda`. These observations relate to the original repository, not to the history of this public evidence package.
 
-- [Private Standards Registry — development branch](https://github.com/Mevukar/standards-registry/tree/std/2026-11-16-drafts-to-canon)
+- Original engineering repository: `Mevukar/standards-registry` (private; controlled access upon request).
 - The default branch, `_reception-not-canon`, is intentionally a reception area rather than the authoritative normative corpus.
 - This public repository is a curated evidence package. It does not replace or duplicate the original Git history.
 
@@ -26,11 +26,30 @@ Participation in Grok for Builders would accelerate practical implementation of 
 
 ## Practical case study: Datarim DEV-0001
 
-The demonstration concerns a concurrent, sharded in-memory LRU cache with TTL implemented in Go. It uses an original engineering artifact package and an explicitly versioned draft normative corpus (STD-DEV-0001 v0.1, 44 mandatory requirements). The original author declaration is preserved as provenance and is not accepted as independent evidence.
+Datarim is an external engineering actor, not a MEVUKAR component. Its DEV-0001 artifact concerns a concurrent, sharded in-memory LRU cache with TTL implemented in Go. The artifact happened to have been developed with Grok assistance via Cursor; it was selected as an external research input, not commissioned as a MEVUKAR implementation.
 
-The original input artifact and draft normative corpus are available in the [Datarim case-study directory](case-study/datarim/README.md). The original Grok verification report is pending inclusion; this demonstration is not yet complete.
+### Cascaded Grok verification
 
-See the [repository evidence index](evidence/README.md) for provenance and disclosure status.
+The experiment separates artifact generation from standards-based verification. Grok is used in two distinct roles: an external creation stage and a separate verification stage working against STD-DEV-0001 v0.1 (44 mandatory requirements).
+
+| Stage | Result |
+| --- | --- |
+| External engineering workflow (Grok via Cursor) | Author-declared `COMPLIANT` in the original input |
+| Separate standards-based Grok review | `NON_COMPLIANT` (project-owner-reported experimental verdict; original report not yet included in this public package) |
+
+This is an early indication of the value of a cascaded Grok workflow: a second, standards-constrained evaluation can challenge a favorable author declaration rather than accept it as evidence. It is not a claim that the model has been improved, that the underlying code has been corrected, or that a single case establishes general verification accuracy. Independence refers to the separation of roles and evidence, not to using different model vendors.
+
+### Review the original inputs
+
+| Material | Contents |
+| --- | --- |
+| [Original Datarim artifact](case-study/datarim/input-artifacts/datarim.txt) | PRD, plan, Go implementation, tests and benchmarks |
+| [STD-DEV-0001 v0.1](case-study/datarim/applicable-standards/MAW-DEV-0001-Standards.md) | 12 canonical, 23 project and 9 client requirements |
+| [Case-study notes](case-study/datarim/README.md) | Provenance, input hashes and scope of the experiment |
+
+The original Grok output is needed to independently examine the reported verdict and its specific findings; no reconstructed findings are attributed to Grok.
+
+See the [repository evidence index](evidence/README.md) for project history, a repository screenshot and disclosure status.
 
 ## Private repository access and security policy
 

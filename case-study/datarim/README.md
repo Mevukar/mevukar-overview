@@ -1,5 +1,9 @@
 # Datarim DEV-0001 — verification case study
 
+## External actor and experimental design
+
+Datarim is an external engineering actor. Its artifact was developed with Grok assistance via Cursor, according to the project owner; this was incidental to its selection as research input. MEVUKAR evaluates artifacts rather than controlling the external executor. The verification stage uses a separately specified normative corpus and does not treat the author's declaration as evidence.
+
 ## Inputs
 
 - [Original engineering artifact](input-artifacts/datarim.txt): PRD, implementation plan, Go module, implementation, tests and benchmarks.
@@ -22,4 +26,6 @@ SHA-256:
 
 ## Grok verification
 
-The original Grok verification report is pending inclusion. No substitute report or reconstructed verdict is presented as Grok output. This case study does not yet constitute a complete demonstration.
+The original input declares `COMPLIANT`. In a separate standards-based Grok evaluation, the project owner reports a `NON_COMPLIANT` verdict. This contrast is an early indication of the benefit of separating creation from verification, even when both stages use Grok. The original Grok report is not included in this public package, so individual findings and the reported verdict cannot yet be independently checked. No substitute report or reconstructed verdict is presented as Grok output.
+
+The experiment evaluates compliance, not whether the cache was subsequently repaired. It is not a general model-performance benchmark.
